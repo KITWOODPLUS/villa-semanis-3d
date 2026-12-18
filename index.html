@@ -321,6 +321,40 @@ loader.load('./villa-semanis-kitchen.glb', (gltf) => {
       }
     }
     scene.add(grp);
+
+  // --- Modern island counter stools replacing the old turned-wood bar stools (same positions) ---
+  {
+    const spots = [];
+    root.traverse((o) => {
+      if (!o.isMesh || !/bar_chair_round/i.test(o.name)) return;
+      o.visible = false; o.castShadow = false;
+      o.geometry.computeBoundingBox();
+      const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+      spots.push([(bb.min.x + bb.max.x) / 2, (bb.min.z + bb.max.z) / 2]);
+    });
+    const metal = new THREE.MeshStandardMaterial({ name: 'stool_black_metal', color: 0x161618, metalness: 0.6, roughness: 0.4 });
+    const uph = new THREE.MeshStandardMaterial({ name: 'stool_greige_upholstery', color: 0xb59a7c, roughness: 0.75, metalness: 0, side: THREE.DoubleSide });
+    const g = new THREE.Group(); g.name = 'modern_island_stools';
+    const add = (geo, mat, x, y, z, rx = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; m.rotation.z = rz; m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+    const seatTop = 0.65;
+    for (const [cx, cz] of spots) {
+      // rounded upholstered seat cushion
+      const seat = add(new THREE.CylinderGeometry(0.20, 0.19, 0.06, 48), uph, cx, seatTop - 0.03, cz);
+      seat.scale.set(1.05, 1, 1.0);
+      // low curved wrap-around backrest on the far side (+z, away from the island): arc centred on +z (theta 0)
+      add(new THREE.CylinderGeometry(0.215, 0.205, 0.24, 48, 1, true, -Math.PI * 0.36, Math.PI * 0.72), uph, cx, seatTop + 0.12, cz);
+      // slim tapered black legs, slightly splayed
+      const splay = 0.06;
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        const leg = add(new THREE.CylinderGeometry(0.011, 0.008, 0.60, 12), metal, cx + sx * 0.15, 0.295, cz + sz * 0.15);
+        leg.rotation.z = sx * splay; leg.rotation.x = -sz * splay;
+      }
+      // slim black footrest bars (left-right and front-back) at 0.20 m
+      for (const sz of [-1, 1]) { const bar = add(new THREE.CylinderGeometry(0.007, 0.007, 0.31, 10), metal, cx, 0.20, cz + sz * 0.155); bar.rotation.z = Math.PI / 2; }
+      for (const sx of [-1, 1]) { const bar = add(new THREE.CylinderGeometry(0.007, 0.007, 0.31, 10), metal, cx + sx * 0.155, 0.20, cz); bar.rotation.x = Math.PI / 2; }
+    }
+    scene.add(g);
+  }
   }
   goTo(VIEWS[0], true);
   window.__viewerReady = true;
