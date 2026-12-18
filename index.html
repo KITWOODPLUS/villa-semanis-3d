@@ -52,8 +52,10 @@ const app = document.getElementById('app');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.98;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 app.appendChild(renderer.domElement);
 
@@ -61,7 +63,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xe9e5de);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 1.0;
+scene.environmentIntensity = 0.5;
 
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 200);
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -74,16 +76,33 @@ controls.maxPolarAngle = Math.PI * 0.495;
 controls.rotateSpeed = 0.8;
 
 // soft key light for gentle shading (no shadow maps: keeps phones smooth)
-const hemi = new THREE.HemisphereLight(0xffffff, 0xd8d0c4, 0.7);
-const amb = new THREE.AmbientLight(0xffffff, 0.2);
-scene.add(amb);
+// cool sky above, warm bounce from the stone floor
+const hemi = new THREE.HemisphereLight(0xdfe8f2, 0xc9b79c, 0.45);
 scene.add(hemi);
-const key = new THREE.DirectionalLight(0xfff4e6, 1.1);
-key.position.set(2.5, 6, -9); key.intensity = 1.15;
-scene.add(key);
-const fill = new THREE.DirectionalLight(0xffffff, 0.35);
-fill.position.set(6, 4, 2);
+// warm daylight coming in through the north window (ceiling removed, so nothing blocks it)
+const key = new THREE.DirectionalLight(0xfff1dc, 3.0);
+key.position.set(1.2, 6.2, -8.6);
+key.target.position.set(3.0, 0.6, -2.6);
+scene.add(key, key.target);
+scene.add(new THREE.AmbientLight(0xfff6ec, 0.08));
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.bias = -0.0004;
+key.shadow.normalBias = 0.02;
+key.shadow.radius = 3;
+key.shadow.intensity = 0.9;
+Object.assign(key.shadow.camera, { left: -5.5, right: 5.5, top: 5.5, bottom: -5.5, near: 1, far: 18 });
+key.shadow.camera.updateProjectionMatrix();
+// soft fill from the room side
+const fill = new THREE.DirectionalLight(0xffffff, 0.3);
+fill.position.set(6.5, 4, 1.5);
 scene.add(fill);
+// warm glow under the two island pendants
+for (const [x, z] of [[3.95, -1.98], [4.70, -1.98]]) {
+  const pl = new THREE.PointLight(0xffd9a8, 1.6, 4.5, 1.6);
+  pl.position.set(x, 1.98, z);
+  scene.add(pl);
+}
 
 // glTF coords: x = Blender x, y = height, z = -Blender y
 const VIEWS = [
@@ -122,20 +141,57 @@ loader.setDRACOLoader(draco);
 const bar = document.querySelector('#bar i');
 loader.load('./villa-semanis-kitchen.glb', (gltf) => {
   const root = gltf.scene;
+  const tuned = new Set();
+  let countertopMat = null;
+  root.traverse((o) => { if (o.isMesh && o.name === 'X_worktop_I') countertopMat = o.material; });
+  const golaBlack = new THREE.MeshStandardMaterial({ name: 'gola_black', color: 0x161618, metalness: 0.7, roughness: 0.35, envMapIntensity: 1.0 });
+  const hideRe = /vintage_electric_kettle|dining_table|dining_chair/i;   // old kettle, dining table and dining chairs
   root.traverse((o) => {
     if (!o.isMesh) return;
+    // remove the old vintage kettle, the dining table (+cloth) and all dining chairs
+    for (let q = o; q; q = q.parent) {
+      if (hideRe.test(q.name) || hideRe.test((o.material && o.material.name) || '')) { o.visible = false; break; }
+    }
+    // gola / recessed grip channels -> deep matte anodized black (own material: the grey lacquer is shared with plinths)
+    if (/gola/i.test(o.name)) o.material = golaBlack;
+    // island end panels -> waterfall in the countertop stone
+    if (/^X_IEP[12]_panel$/.test(o.name) && countertopMat) o.material = countertopMat;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
       if (m.transparent) { m.depthWrite = false; }
       if (m.alphaTest > 0) m.side = THREE.DoubleSide;
+      if (tuned.has(m.uuid)) continue;          // materials are shared: tune each one only once
+      tuned.add(m.uuid);
       // roughness came out as 1 where the source used a procedural roughness map
       if (!m.roughnessMap && m.roughness > 0.97) {
         if (m.metalness > 0.5) m.roughness = 0.3;
         else if (/appliance_dark|burner_cap|cast_iron|drain|rubber|plastic/.test(m.name)) m.roughness = 0.5;
         else m.roughness = 0.55;
       }
-      if (/appliance_black_glass|window_smoked/.test(m.name)) { m.roughness = 0.08; m.color.setRGB(0.012, 0.012, 0.014); }
+      if (/appliance_black_glass|window_smoked/.test(m.name)) { m.roughness = 0.12; m.color.setRGB(0.012, 0.012, 0.014); m.envMapIntensity = 1.0; }
+      const n = m.name;
+      if (/light_oak/.test(n)) {                       // oak veneer, stools: warm satin light oak
+        m.color.multiply(new THREE.Color(1.0, 0.975, 0.93));
+        m.roughness = 0.58; m.envMapIntensity = 0.6;
+      } else if (/lacquer|innovus|wall_paint|plaster|trim_white|paint_white/.test(n)) {   // white lacquer, carcasses, walls
+        m.color.multiplyScalar(0.96);
+        m.roughness = /wall_paint|plaster/.test(n) ? 0.85 : 0.39;
+        m.envMapIntensity = 0.7;
+      } else if (/quartz|granite/.test(n)) {            // worktops, splashback, island waterfall ends
+        m.roughness = 0.22; m.envMapIntensity = 1.0;
+      } else if (/floor/.test(n)) {
+        m.color.multiply(new THREE.Color(1.0, 0.975, 0.94));
+        m.roughness = 0.5; m.envMapIntensity = 0.7;
+      } else if (/aluminium_black|black|dark|knob|vent|rubber|plastic|cast_iron|drain/.test(n)) {   // dark metals, frames, appliances
+        m.roughness = Math.min(Math.max(m.roughness, 0.18), 0.35); m.envMapIntensity = 1.0;
+      } else if (/stainless|chrome|brushed|burner_alu/.test(n)) {
+        m.roughness = Math.min(m.roughness, 0.3); m.envMapIntensity = 1.1;
+      }
     }
+    // shadows: everything casts and receives, except window glass, thin leaves and the outside ground
+    const nm = o.name;
+    o.castShadow = o.visible && !/window_glass|exterior_|leaves/.test(nm);
+    o.receiveShadow = true;
   });
   scene.add(root);
   goTo(VIEWS[0], true);
