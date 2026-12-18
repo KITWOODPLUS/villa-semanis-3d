@@ -112,7 +112,7 @@ const VIEWS = [
   { id: 'tall',     label: 'Tall wall',     pos: [2.90, 1.65, -3.30], tgt: [0.5, 1.30, -2.1] },
   { id: 'window',   label: 'Window run',    pos: [0.95, 1.65, -1.30], tgt: [2.6, 1.15, -5.6] },
   { id: 'coffee',   label: 'Coffee niche',  pos: [3.05, 1.55, -2.25], tgt: [4.50, 1.42, -3.95] },
-  { id: 'breakfast', label: 'Breakfast',     pos: [4.40, 2.70, -0.10], tgt: [5.80, 0.40, -2.00] },
+  { id: 'breakfast', label: 'Breakfast',     pos: [3.55, 2.35, -0.20], tgt: [7.00, 0.70, -2.00] },
 ];
 
 const viewsEl = document.getElementById('views');
@@ -196,47 +196,127 @@ loader.load('./villa-semanis-kitchen.glb', (gltf) => {
   });
   scene.add(root);
 
-  // --- Breakfast zone on the east window wall (from the plan): 60 cm console, 200 cm oval table, 3 modern chairs ---
+  // --- East bay rebuilt from cad/villa.dxf (local mm -> GLB: x = X/1000, z = -Y/1000) ---
   {
-    let oak = null, stone = null, white = null;
+    let oak = null, stone = null, white = null, wallMat = null, floorMat = null, frameMat = null, glassMat = null;
     root.traverse((o) => { if (!o.isMesh) return; const m = Array.isArray(o.material) ? o.material[0] : o.material;
-      if (m.name === 'kwm_vs_light_oak') oak = m; else if (m.name === 'kwm_vs_white_quartz') stone = m; else if (m.name === 'kwm_lacquer_matt_ecebe6') white = m; });
-    const black = new THREE.MeshStandardMaterial({ name: 'breakfast_black_metal', color: 0x161618, metalness: 0.7, roughness: 0.35 });
-    const fabric = new THREE.MeshStandardMaterial({ name: 'breakfast_upholstery_warm', color: 0xd9c7ad, roughness: 0.85, metalness: 0 });
-    const grp = new THREE.Group(); grp.name = 'breakfast_zone';
-    const add = (geo, mat, x, y, z) => { const me = new THREE.Mesh(geo, mat); me.position.set(x, y, z); me.castShadow = true; me.receiveShadow = true; grp.add(me); return me; };
-    const wallX = 6.38;                 // inner face of east wall
-    const zc = -1.98;                   // aligned with island centre
-    // console: 60 deep, 270 long, 86 high, white lacquer body on recessed plinth, 2 cm stone top
-    const cLen = 2.70, cDep = 0.60, cTop = 0.86;
-    add(new THREE.BoxGeometry(cDep - 0.06, 0.08, cLen - 0.10), black, wallX - cDep / 2 - 0.02, 0.04, zc);
-    add(new THREE.BoxGeometry(cDep, cTop - 0.02 - 0.08, cLen), white || stone, wallX - cDep / 2, 0.08 + (cTop - 0.10) / 2, zc);
-    add(new THREE.BoxGeometry(cDep, 0.02, cLen), stone, wallX - cDep / 2, cTop - 0.01, zc);
-    // subtle door joints on the console front
-    for (const dz of [-cLen / 4, 0, cLen / 4]) add(new THREE.BoxGeometry(0.004, cTop - 0.12, 0.004), black, wallX - cDep - 0.001, 0.08 + (cTop - 0.10) / 2, zc + dz);
-    // oval table 200 x 95, top 75 cm, overlapping the console front edge by ~30 cm
-    const tL = 2.00, tW = 0.85, tH = 0.75;
-    const tx = (wallX - cDep) - tW / 2 + 0.42;   // centre x
-    const top = add(new THREE.CylinderGeometry(1, 1, 0.035, 64), oak, tx, tH - 0.0175, zc);
+      if (m.name === 'kwm_vs_light_oak') oak = m; else if (m.name === 'kwm_vs_white_quartz') stone = m; else if (m.name === 'kwm_lacquer_matt_ecebe6') white = m;
+      if (o.name === 'X_wall_E') wallMat = m;
+      if (o.name === 'X_floor_kitchen') floorMat = m;
+      if (o.name === 'X_window_frame_b') frameMat = m;
+      if (o.name === 'X_window_glass_1') glassMat = m;
+    });
+    const black = new THREE.MeshStandardMaterial({ name: 'eastbay_black_metal', color: 0x161618, metalness: 0.7, roughness: 0.35 });
+    const fabric = new THREE.MeshStandardMaterial({ name: 'breakfast_upholstery_warm', color: 0xd9c7ad, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+    const wall = wallMat || white;
+    const frame = frameMat || black;
+    const glass = glassMat ? glassMat.clone() : new THREE.MeshPhysicalMaterial({ color: 0xf3f9f7, roughness: 0.02, transparent: true, opacity: 0.25 });
+    if (glass.transparent) glass.depthWrite = false;
+
+    // 1) remove the premature east wall (x 6.38-6.65) and its south-back continuation east of the kitchen
+    const dropBox = [];
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      if (o.name === 'X_wall_E') { o.visible = false; o.castShadow = false; }
+    });
+    // 2) open the doorways that the model had closed: south-left door X 5080-5880 and north door X 5100-5880
+    const cuts = [
+      { names: ['X_wall_S_e', 'X_CL_e0_low', 'X_CL_e0_top', 'X_CL_e0_cf', 'X_CL_e1_low', 'X_CL_e1_top', 'X_CL_e1_cf'], x0: 5.08, x1: 5.88, z0: -0.10, z1: 0.70 },
+      { names: ['X_wall_E_alc_r'], x0: 5.10, x1: 5.88, z0: -4.20, z1: -3.70 },
+    ];
+    const _v = new THREE.Vector3();
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const cut = cuts.find((c) => c.names.includes(o.name));
+      if (!cut) return;
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      const pos = g.attributes.position;
+      const names = Object.keys(g.attributes);
+      const keep = [];
+      for (let i = 0; i < pos.count; i += 3) {
+        let cx = 0, cz = 0;
+        for (let k = 0; k < 3; k++) { _v.fromBufferAttribute(pos, i + k).applyMatrix4(o.matrixWorld); cx += _v.x / 3; cz += _v.z / 3; }
+        if (!(cx > cut.x0 && cx < cut.x1 && cz > cut.z0 && cz < cut.z1)) keep.push(i, i + 1, i + 2);
+      }
+      const ng = new THREE.BufferGeometry();
+      for (const nm of names) {
+        const at = g.attributes[nm]; const arr = new Float32Array(keep.length * at.itemSize);
+        keep.forEach((vi, j) => { for (let c = 0; c < at.itemSize; c++) arr[j * at.itemSize + c] = at.array[vi * at.itemSize + c]; });
+        ng.setAttribute(nm, new THREE.BufferAttribute(arr, at.itemSize));
+      }
+      o.geometry = ng;
+    });
+
+    const grp = new THREE.Group(); grp.name = 'east_bay';
+    const add = (geo, mat, x, y, z, shadow = true) => { const me = new THREE.Mesh(geo, mat); me.position.set(x, y, z); me.castShadow = shadow; me.receiveShadow = true; grp.add(me); return me; };
+    const box = (mat, x0, x1, y0, y1, z0, z1, shadow = true) => add(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, shadow);
+    const H = 2.75, DOOR_H = 2.40;
+    const EX = 7.88;                       // inner face of east glazed wall
+    // floor extension
+    if (floorMat) { const f = floorMat.clone(); box(f, 6.63, EX + 0.02, -0.03, 0.0, -3.78, 0.0, false); }
+    // north wall of east bay: solid X 5880-7880 (door X 5100-5880 opened above), Y 3780-4030
+    box(wall, 6.38, EX, 0, H, -4.03, -3.78);
+    // south wall of east bay: door X 5080-5880 (opened above), wall 5880-6555, glazed opening 6555-7455, wall 7455-7880
+    box(wall, 6.38, 6.555, 0, H, 0.0, 0.60);
+    box(wall, 7.455, EX, 0, H, 0.0, 0.60);
+    // south glazed opening: slim black frame + glass, full height
+    {
+      const xa = 6.555, xb = 7.455, zc = 0.05;
+      box(frame, xa, xa + 0.04, 0, H, zc - 0.03, zc + 0.03, false);
+      box(frame, xb - 0.04, xb, 0, H, zc - 0.03, zc + 0.03, false);
+      box(frame, xa, xb, H - 0.04, H, zc - 0.03, zc + 0.03, false);
+      box(frame, xa, xb, 0, 0.03, zc - 0.03, zc + 0.03, false);
+      const xm = (xa + xb) / 2;
+      box(frame, xm - 0.02, xm + 0.02, 0, H, zc - 0.025, zc + 0.025, false);
+      box(glass, xa + 0.04, xb - 0.04, 0.03, H - 0.04, zc - 0.005, zc + 0.005, false);
+    }
+    // subtle jambs at the opened doorways
+    for (const [x0, x1, z0, z1] of [[5.08, 5.88, 0.0, 0.60], [5.10, 5.88, -4.03, -3.78]]) {
+      box(wall, x0 - 0.015, x0, 0, DOOR_H, z0, z1, false);
+      box(wall, x1, x1 + 0.015, 0, DOOR_H, z0, z1, false);
+      box(wall, x0 - 0.015, x1 + 0.015, DOOR_H, DOOR_H + 0.015, z0, z1, false);
+    }
+    // east glazed wall: full height, slim matte black frame, 3 panes, from north wall to south wall
+    {
+      const z0 = -3.78, z1 = 0.0, xa = EX, xb = EX + 0.08;
+      box(frame, xa, xb, 0, 0.04, z0, z1, false);
+      box(frame, xa, xb, H - 0.04, H, z0, z1, false);
+      const n = 3;
+      for (let i = 0; i <= n; i++) {
+        const z = z0 + (z1 - z0) * i / n;
+        const za = i === 0 ? z : z - 0.02, zb = i === n ? z : z + 0.02;
+        box(frame, xa, xb, 0, H, za, zb, false);
+      }
+      box(glass, xa + 0.035, xa + 0.045, 0.04, H - 0.04, z0 + 0.02, z1 - 0.02, false);
+    }
+
+    // console 2500 x 600, X 7130-7880 (front at 7130), Y 630-3130 -> z -3.13..-0.63, top 86 cm
+    const cTop = 0.86;
+    box(black, 7.16, EX - 0.02, 0, 0.08, -3.08, -0.68);
+    box(white || wall, 7.13, EX, 0.08, cTop - 0.02, -3.13, -0.63);
+    box(stone, 7.13, EX, cTop - 0.02, cTop, -3.13, -0.63);
+    box(black, 7.126, 7.13, cTop - 0.05, cTop - 0.025, -3.12, -0.64, false);    // black gola line
+    for (const zz of [-2.505, -1.88, -1.255]) box(black, 7.127, 7.13, 0.10, cTop - 0.06, zz - 0.002, zz + 0.002, false);
+
+    // oval table 200 (Z) x 90 (X), centre DXF (6830, 1880) -> (6.83, -1.88), top 75 cm, overlaps console front
+    const tx = 6.83, tz = -1.88, tL = 2.00, tW = 0.90, tH = 0.75;
+    const top = add(new THREE.CylinderGeometry(1, 1, 0.035, 72), oak, tx, tH - 0.0175, tz);
     top.scale.set(tW / 2, 1, tL / 2);
-    const ped = add(new THREE.CylinderGeometry(1, 1, tH - 0.035 - 0.02, 48), oak, tx, 0.02 + (tH - 0.055) / 2, zc);
-    ped.scale.set(0.07, 1, 0.22);
-    const base = add(new THREE.CylinderGeometry(1, 1, 0.02, 48), black, tx, 0.01, zc);
-    base.scale.set(0.10, 1, 0.26);
-    // 3 modern chairs on the island side of the table, facing the table (backrest on the far side)
-    const chairX = tx - tW / 2 - 0.03;   // tucked at the table edge: only ~25 cm between island end and table edge
-    for (const dz of [-0.62, 0, 0.62]) {
-      const cz = zc + dz;
-      const seat = add(new THREE.CylinderGeometry(0.21, 0.20, 0.055, 40), fabric, chairX, 0.45, cz);
-      seat.scale.set(1, 1, 1.05);
-      // curved backrest shell on the island side (-x), so the seated person faces the table (+x)
-      const back = add(new THREE.CylinderGeometry(0.24, 0.24, 0.30, 32, 1, true, Math.PI + Math.PI * 0.3, Math.PI * 0.4), fabric, chairX + 0.02, 0.64, cz);
-      fabric.side = THREE.DoubleSide;
+    const ped = add(new THREE.CylinderGeometry(1, 0.92, tH - 0.035 - 0.015, 48), oak, tx, 0.015 + (tH - 0.05) / 2, tz);
+    ped.scale.set(0.11, 1, 0.26);
+    const base = add(new THREE.CylinderGeometry(1, 1, 0.015, 48), black, tx, 0.0075, tz);
+    base.scale.set(0.14, 1, 0.30);
+
+    // 3 modern chairs on the island side, DXF centres x ~6.32-6.44 -> walkway ~118 cm from island end 5.20
+    for (const [cx, cz] of [[6.42, -2.50], [6.32, -1.95], [6.435, -1.39]]) {
+      add(new THREE.CylinderGeometry(0.21, 0.20, 0.055, 40), fabric, cx, 0.45, cz);
+      // curved backrest on the island side (-x): arc centred on -x
+      add(new THREE.CylinderGeometry(0.24, 0.24, 0.30, 32, 1, true, Math.PI * 0.78, Math.PI * 0.44), fabric, cx + 0.02, 0.64, cz);
       for (const [lx, lz] of [[-0.15, -0.15], [0.15, -0.15], [-0.15, 0.15], [0.15, 0.15]]) {
-        add(new THREE.CylinderGeometry(0.009, 0.007, 0.43, 10), black, chairX + lx, 0.215, cz + lz);
+        add(new THREE.CylinderGeometry(0.009, 0.007, 0.43, 10), black, cx + lx, 0.215, cz + lz);
       }
     }
-    grp.userData.tableCentreX = tx;
     scene.add(grp);
   }
   goTo(VIEWS[0], true);
