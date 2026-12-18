@@ -219,39 +219,42 @@ loader.load('./villa-semanis-kitchen.glb', (gltf) => {
       if (!o.isMesh) return;
       if (o.name === 'X_wall_E') { o.visible = false; o.castShadow = false; }
     });
-    // 2) open the doorways that the model had closed: south-left door X 5080-5880 and north door X 5100-5880
-    const cuts = [
-      { names: ['X_wall_S_e', 'X_CL_e0_low', 'X_CL_e0_top', 'X_CL_e0_cf', 'X_CL_e1_low', 'X_CL_e1_top', 'X_CL_e1_cf'], x0: 5.08, x1: 5.88, z0: -0.10, z1: 0.70 },
-      { names: ['X_wall_E_alc_r'], x0: 5.10, x1: 5.88, z0: -4.20, z1: -3.70 },
-    ];
-    const _v = new THREE.Vector3();
-    root.updateMatrixWorld(true);
-    root.traverse((o) => {
-      if (!o.isMesh) return;
-      const cut = cuts.find((c) => c.names.includes(o.name));
-      if (!cut) return;
-      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-      const pos = g.attributes.position;
-      const names = Object.keys(g.attributes);
-      const keep = [];
-      for (let i = 0; i < pos.count; i += 3) {
-        let cx = 0, cz = 0;
-        for (let k = 0; k < 3; k++) { _v.fromBufferAttribute(pos, i + k).applyMatrix4(o.matrixWorld); cx += _v.x / 3; cz += _v.z / 3; }
-        if (!(cx > cut.x0 && cx < cut.x1 && cz > cut.z0 && cz < cut.z1)) keep.push(i, i + 1, i + 2);
-      }
-      const ng = new THREE.BufferGeometry();
-      for (const nm of names) {
-        const at = g.attributes[nm]; const arr = new Float32Array(keep.length * at.itemSize);
-        keep.forEach((vi, j) => { for (let c = 0; c < at.itemSize; c++) arr[j * at.itemSize + c] = at.array[vi * at.itemSize + c]; });
-        ng.setAttribute(nm, new THREE.BufferAttribute(arr, at.itemSize));
-      }
-      o.geometry = ng;
-    });
+    // 2) open the doorways that the model had closed, WITHOUT cutting triangles:
+    //    hide each wall / oak panel mesh that crosses a doorway and rebuild it from clean rectangular boxes.
+    const rebuild = ['X_wall_S_e', 'X_wall_S_back', 'X_CL_e0_low', 'X_CL_e0_top', 'X_CL_e0_cf', 'X_CL_e1_low', 'X_CL_e1_top', 'X_CL_e1_cf', 'X_wall_E_alc_r'];
+    root.traverse((o) => { if (o.isMesh && rebuild.includes(o.name)) { o.visible = false; o.castShadow = false; } });
 
     const grp = new THREE.Group(); grp.name = 'east_bay';
     const add = (geo, mat, x, y, z, shadow = true) => { const me = new THREE.Mesh(geo, mat); me.position.set(x, y, z); me.castShadow = shadow; me.receiveShadow = true; grp.add(me); return me; };
     const box = (mat, x0, x1, y0, y1, z0, z1, shadow = true) => add(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, shadow);
     const H = 2.75, DOOR_H = 2.40;
+    // rebuilt south wall + oak cladding with a clean south doorway X 5080-5880 (header from 2.40 to ceiling)
+    {
+      const DX0 = 5.08, DX1 = 5.88;
+      box(wall, 4.96, DX0, 0, H, 0.0, 0.60);
+      box(wall, DX1, 6.38, 0, H, 0.0, 0.60);
+      box(wall, DX0, DX1, DOOR_H, H, 0.0, 0.60);
+      box(wall, -0.25, DX0, 0, H, 0.60, 0.90);
+      box(wall, DX1, 6.65, 0, H, 0.60, 0.90);
+      box(wall, DX0, DX1, DOOR_H, H, 0.60, 0.90);
+      if (oak) {
+        const oz0 = -0.001, oz1 = 0.021;
+        for (const [y0, y1] of [[0.002, 2.398], [2.401, 2.718], [2.721, 2.75]]) {
+          box(oak, 4.962, DX0, y0, y1, oz0, oz1);
+          if (y0 >= DOOR_H) box(oak, DX0, DX1, y0, y1, oz0, oz1);      // oak header over the doorway
+          box(oak, DX1, 6.38, y0, y1, oz0, oz1);
+        }
+        // close the header band between door head and oak top panel, and the small gap at 5.564-5.567
+        box(oak, DX0, DX1, 2.398, 2.401, oz0, oz1);
+      }
+    }
+    // rebuilt north wall of the east bay with a clean doorway X 5100-5880
+    {
+      const NX0 = 5.10, NX1 = 5.88;
+      box(wall, 4.96, NX0, 0, H, -4.16, -3.76);
+      box(wall, NX1, 6.65, 0, H, -4.16, -3.76);
+      box(wall, NX0, NX1, DOOR_H, H, -4.16, -3.76);
+    }
     const EX = 7.88;                       // inner face of east glazed wall
     // floor extension
     if (floorMat) { const f = floorMat.clone(); box(f, 6.63, EX + 0.02, -0.03, 0.0, -3.78, 0.0, false); }
