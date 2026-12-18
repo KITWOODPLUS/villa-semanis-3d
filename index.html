@@ -312,7 +312,7 @@ loader.load('./villa-semanis-kitchen.glb', (gltf) => {
     for (const [cx, cz] of [[6.42, -2.50], [6.32, -1.95], [6.435, -1.39]]) {
       add(new THREE.CylinderGeometry(0.21, 0.20, 0.055, 40), fabric, cx, 0.45, cz);
       // curved backrest on the island side (-x): arc centred on -x
-      add(new THREE.CylinderGeometry(0.24, 0.24, 0.30, 32, 1, true, Math.PI * 0.78, Math.PI * 0.44), fabric, cx + 0.02, 0.64, cz);
+      add(new THREE.CylinderGeometry(0.24, 0.24, 0.30, 32, 1, true, Math.PI * 1.28, Math.PI * 0.44), fabric, cx + 0.02, 0.64, cz);
       for (const [lx, lz] of [[-0.15, -0.15], [0.15, -0.15], [-0.15, 0.15], [0.15, 0.15]]) {
         add(new THREE.CylinderGeometry(0.009, 0.007, 0.43, 10), black, cx + lx, 0.215, cz + lz);
       }
