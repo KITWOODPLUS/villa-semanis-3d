@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>KITWOOD — Villa Semanis Kitchen</title>
+<link rel="icon" href="favicon.png">
+<style>
+  :root { --ink:#1d1c1a; --paper:#f6f3ee; --line:rgba(29,28,26,.14); }
+  html, body { margin:0; height:100%; overflow:hidden; background:#e9e5de; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color:var(--ink); -webkit-tap-highlight-color:transparent; }
+  #app { position:fixed; inset:0; }
+  canvas { display:block; touch-action:none; }
+  #brand { position:fixed; top:max(14px, env(safe-area-inset-top)); left:max(16px, env(safe-area-inset-left)); display:flex; align-items:center; gap:14px; pointer-events:none; }
+  #brand img { height:26px; width:auto; display:block; }
+  #brand .sep { width:1px; height:26px; background:var(--line); }
+  #brand .t { font-size:13px; letter-spacing:.18em; text-transform:uppercase; font-weight:500; }
+  #views { position:fixed; left:50%; transform:translateX(-50%); bottom:max(16px, env(safe-area-inset-bottom)); display:flex; gap:6px; padding:6px; background:rgba(246,243,238,.86); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); border:1px solid var(--line); border-radius:999px; max-width:calc(100vw - 20px); overflow-x:auto; scrollbar-width:none; }
+  #views::-webkit-scrollbar { display:none; }
+  #views button { border:0; background:transparent; color:var(--ink); font:inherit; font-size:12.5px; letter-spacing:.06em; padding:9px 14px; border-radius:999px; cursor:pointer; white-space:nowrap; }
+  #views button.active { background:var(--ink); color:#f6f3ee; }
+  #hint { position:fixed; right:max(16px, env(safe-area-inset-right)); bottom:max(22px, env(safe-area-inset-bottom)); font-size:11px; letter-spacing:.08em; color:rgba(29,28,26,.55); pointer-events:none; }
+  #load { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; background:#e9e5de; transition:opacity .6s; z-index:5; }
+  #load img { height:34px; }
+  #bar { width:180px; height:2px; background:rgba(29,28,26,.12); overflow:hidden; }
+  #bar i { display:block; height:100%; width:0; background:var(--ink); transition:width .2s; }
+  #load .s { font-size:11px; letter-spacing:.2em; text-transform:uppercase; color:rgba(29,28,26,.6); }
+  #load.done { opacity:0; pointer-events:none; }
+  @media (max-width: 640px) {
+    #brand img { height:20px; } #brand .t { font-size:11px; letter-spacing:.14em; }
+    #views button { font-size:12px; padding:9px 11px; }
+    #hint { display:none; }
+  }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div id="brand"><img src="logo.png" alt="KITWOOD"><span class="sep"></span><span class="t">Villa Semanis Kitchen</span></div>
+<div id="views" role="tablist"></div>
+<div id="hint">Drag to orbit · Scroll or pinch to zoom · Right-drag or two fingers to pan</div>
+<div id="load"><img src="logo.png" alt="KITWOOD"><div id="bar"><i></i></div><div class="s">Loading the kitchen</div></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe9e5de);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 1.0;
+
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 200);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.screenSpacePanning = true;
+controls.minDistance = 0.4;
+controls.maxDistance = 18;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.rotateSpeed = 0.8;
+
+// soft key light for gentle shading (no shadow maps: keeps phones smooth)
+const hemi = new THREE.HemisphereLight(0xffffff, 0xd8d0c4, 0.7);
+const amb = new THREE.AmbientLight(0xffffff, 0.2);
+scene.add(amb);
+scene.add(hemi);
+const key = new THREE.DirectionalLight(0xfff4e6, 1.1);
+key.position.set(2.5, 6, -9); key.intensity = 1.15;
+scene.add(key);
+const fill = new THREE.DirectionalLight(0xffffff, 0.35);
+fill.position.set(6, 4, 2);
+scene.add(fill);
+
+// glTF coords: x = Blender x, y = height, z = -Blender y
+const VIEWS = [
+  { id: 'overall',  label: 'Overall',       pos: [5.95, 1.75, -0.35], tgt: [2.2, 1.10, -3.4] },
+  { id: 'island',   label: 'Island',        pos: [5.60, 1.70, -0.30], tgt: [3.3, 0.80, -2.0] },
+  { id: 'cooking',  label: 'Cooking side',  pos: [2.95, 1.75, -4.45], tgt: [2.95, 0.85, -2.25] },
+  { id: 'tall',     label: 'Tall wall',     pos: [2.90, 1.65, -3.30], tgt: [0.5, 1.30, -2.1] },
+  { id: 'window',   label: 'Window run',    pos: [0.95, 1.65, -1.30], tgt: [2.6, 1.15, -5.6] },
+  { id: 'coffee',   label: 'Coffee niche',  pos: [3.05, 1.55, -2.25], tgt: [4.50, 1.42, -3.95] },
+];
+
+const viewsEl = document.getElementById('views');
+let anim = null;
+function goTo(v, instant) {
+  for (const b of viewsEl.children) b.classList.toggle('active', b.dataset.id === v.id);
+  const portrait = window.innerHeight > window.innerWidth;
+  const pos = new THREE.Vector3(...v.pos), tgt = new THREE.Vector3(...v.tgt);
+  // phones held upright: widen the field of view instead of pulling back (walls are close behind)
+  const wantFov = portrait ? 68 : 42;
+  if (camera.fov !== wantFov) { camera.fov = wantFov; camera.updateProjectionMatrix(); }
+  if (instant) { camera.position.copy(pos); controls.target.copy(tgt); controls.update(); return; }
+  anim = { t0: performance.now(), dur: 900, p0: camera.position.clone(), g0: controls.target.clone(), p1: pos, g1: tgt };
+}
+for (const v of VIEWS) {
+  const b = document.createElement('button');
+  b.textContent = v.label; b.dataset.id = v.id;
+  b.addEventListener('click', () => goTo(v, false));
+  viewsEl.appendChild(b);
+}
+controls.addEventListener('start', () => { anim = null; for (const b of viewsEl.children) b.classList.remove('active'); });
+
+const draco = new DRACOLoader();
+draco.setDecoderPath('./vendor/draco/');
+const loader = new GLTFLoader();
+loader.setDRACOLoader(draco);
+const bar = document.querySelector('#bar i');
+loader.load('./villa-semanis-kitchen.glb', (gltf) => {
+  const root = gltf.scene;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (m.transparent) { m.depthWrite = false; }
+      if (m.alphaTest > 0) m.side = THREE.DoubleSide;
+      // roughness came out as 1 where the source used a procedural roughness map
+      if (!m.roughnessMap && m.roughness > 0.97) {
+        if (m.metalness > 0.5) m.roughness = 0.3;
+        else if (/appliance_dark|burner_cap|cast_iron|drain|rubber|plastic/.test(m.name)) m.roughness = 0.5;
+        else m.roughness = 0.55;
+      }
+      if (/appliance_black_glass|window_smoked/.test(m.name)) { m.roughness = 0.08; m.color.setRGB(0.012, 0.012, 0.014); }
+    }
+  });
+  scene.add(root);
+  goTo(VIEWS[0], true);
+  window.__viewerReady = true;
+  setTimeout(() => { const l = document.getElementById('load'); l.classList.add('done'); setTimeout(() => l.style.display = 'none', 700); }, 250);
+}, (e) => {
+  if (e.total) bar.style.width = Math.round(100 * e.loaded / e.total) + '%';
+  else bar.style.width = '60%';
+}, (err) => {
+  console.error(err);
+  document.querySelector('#load .s').textContent = 'The model could not be loaded';
+  window.__viewerError = String(err);
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (anim) {
+    const k = Math.min(1, (now - anim.t0) / anim.dur), e = ease(k);
+    camera.position.lerpVectors(anim.p0, anim.p1, e);
+    controls.target.lerpVectors(anim.g0, anim.g1, e);
+    if (k >= 1) anim = null;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(frame);
+window.__goTo = (id) => { const v = VIEWS.find(x => x.id === id); if (v) goTo(v, true); };
+</script>
+</body>
+</html>
